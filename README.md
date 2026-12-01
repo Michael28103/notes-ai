@@ -83,4 +83,4 @@ You can swap in a smaller or larger model with an environment variable, for exam
 
 ## Author
 
-Michael Doshim · [GitHub](https://github.com/Michael28103)
+[Michael28103](https://github.com/Michael28103)
