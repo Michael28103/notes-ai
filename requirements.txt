@@ -1,0 +1,8 @@
+flask
+flask-cors
+easyocr
+opencv-python
+numpy
+transformers
+torch
+pillow

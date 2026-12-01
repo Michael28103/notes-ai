@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python / OCR server
+__pycache__/
+.venv/
+debug_*.png

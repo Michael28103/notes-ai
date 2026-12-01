@@ -1,23 +1,52 @@
-import { useRef, useEffect } from "react"
+import { useRef, useEffect, useCallback } from "react"
 
-export function useCanvas(noteId) {
+export function useCanvas(noteId, isDark = false, initialCanvas = null) {
   const canvasRef = useRef(null)
   const isDrawing = useRef(false)
   const lastPos = useRef({ x: 0, y: 0 })
   const originalSnapshot = useRef(null)
 
+  // Only use initialCanvas on first mount — store in ref so it never causes re-runs
+  const initialCanvasRef = useRef(initialCanvas)
+
+  const bgColor = useRef(isDark ? "#1a1a1a" : "#ffffff")
+  const textColor = useRef(isDark ? "#f0f0f0" : "#1a1a1a")
+
   useEffect(() => {
+    bgColor.current = isDark ? "#1a1a1a" : "#ffffff"
+    textColor.current = isDark ? "#f0f0f0" : "#1a1a1a"
+  }, [isDark])
+
+  const initCanvas = useCallback(() => {
     const canvas = canvasRef.current
     const ctx = canvas.getContext("2d")
     canvas.width = canvas.offsetWidth
     canvas.height = canvas.offsetHeight
-    ctx.fillStyle = "#ffffff"
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    originalSnapshot.current = null
-  }, [noteId])
 
+    if (initialCanvasRef.current) {
+      const img = new Image()
+      img.onload = () => {
+        ctx.fillStyle = bgColor.current
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      }
+      img.src = initialCanvasRef.current
+    } else {
+      ctx.fillStyle = bgColor.current
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }
+
+    originalSnapshot.current = null
+  }, [noteId, isDark]) // initialCanvas intentionally excluded — only load once on mount
+
+  useEffect(() => {
+    initCanvas()
+  }, [initCanvas])
+
+  
   const getPos = (e) => {
     const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
     const rect = canvas.getBoundingClientRect()
     return {
       x: e.clientX - rect.left,
@@ -40,7 +69,7 @@ export function useCanvas(noteId) {
     ctx.beginPath()
     ctx.moveTo(lastPos.current.x, lastPos.current.y)
     ctx.lineTo(pos.x, pos.y)
-    ctx.strokeStyle = tool === "eraser" ? "#ffffff" : penColor
+    ctx.strokeStyle = tool === "eraser" ? bgColor.current : penColor
     ctx.lineWidth = tool === "eraser" ? 20 : penSize
     ctx.lineCap = "round"
     ctx.lineJoin = "round"
@@ -56,7 +85,7 @@ export function useCanvas(noteId) {
   const clearCanvas = () => {
     const canvas = canvasRef.current
     const ctx = canvas.getContext("2d")
-    ctx.fillStyle = "#ffffff"
+    ctx.fillStyle = bgColor.current
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     originalSnapshot.current = null
   }
@@ -81,10 +110,10 @@ export function useCanvas(noteId) {
     const canvas = canvasRef.current
     const ctx = canvas.getContext("2d")
 
-    ctx.fillStyle = "#ffffff"
+    ctx.fillStyle = bgColor.current
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    ctx.fillStyle = "#1a1a1a"
+    ctx.fillStyle = textColor.current
     ctx.font = "22px Georgia, serif"
 
     const padding = 32
@@ -108,8 +137,10 @@ export function useCanvas(noteId) {
     ctx.fillText(line, padding, y)
   }
 
-  const exportCanvas = () => canvasRef.current.toDataURL("image/png")
-
+  const exportCanvas = () => {
+    if (!canvasRef.current) return null
+    return canvasRef.current.toDataURL("image/png")
+  }
   return {
     canvasRef,
     startDrawing,
