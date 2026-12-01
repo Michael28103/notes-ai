@@ -1,104 +1,86 @@
 # notes.ai
 
-**A handwriting notes app that turns what you draw into typed text.**
+A note-taking app where you write by hand on a canvas and convert it to typed text.
 
-Sketch notes with your mouse or trackpad on a canvas, then hit **Convert to text**. A local Python service runs a transformer-based handwriting recognition model (Microsoft's TrOCR) and the canvas is replaced with the recognized text. Everything runs on your own machine — no paid APIs, no data leaves the device.
+I wanted something like a digital notebook that could clean up my handwriting, so I built a React drawing app and a small Python server that runs handwriting recognition locally. No paid APIs, and nothing leaves your machine.
 
-<!-- Add a screenshot or GIF here, e.g. ![notes.ai demo](docs/demo.gif) -->
+![Handwritten note on the canvas](docs/handwriting.png)
 
----
+After clicking **Convert to text**:
 
-## Highlights
+![The same note converted to text](docs/converted.png)
 
-- **Full-stack ML feature, end to end** — React frontend, Flask API, and a two-stage computer vision pipeline (text detection + transformer recognition).
-- **Handwriting-specific model** — switched from EasyOCR (built for printed text) to TrOCR after EasyOCR struggled with hand-drawn input; EasyOCR is kept only for locating text lines.
-- **Robust image preprocessing** — works on both light and dark canvases, any pen colour, and thin strokes, using OpenCV (Otsu thresholding, auto-cropping, scaling, stroke thickening).
-- **Hardware-aware inference** — automatically runs on Apple Silicon GPU (MPS), CUDA, or CPU, and batches all lines into one model call.
-- **Polished UX** — multiple notes, rename by double-click, debounced autosave to `localStorage`, light/dark theme that follows the system setting, and one-click revert after conversion.
+## Features
 
-## Tech Stack
+- Draw with a pen or eraser, with adjustable size and colour
+- Convert handwriting to text, and revert back to the drawing if the result is wrong
+- Multiple notes, which you can rename by double-clicking
+- Autosaves to localStorage, so notes survive a page refresh
+- Light and dark mode (follows your system setting by default)
 
-| Layer | Technologies |
-|---|---|
-| Frontend | React 19, Vite, Tailwind CSS v4, HTML Canvas 2D API |
-| Backend | Python, Flask, Flask-CORS |
-| ML / CV | PyTorch, Hugging Face Transformers (TrOCR), EasyOCR (CRAFT detector), OpenCV, NumPy |
-| Tooling | ESLint, npm, pip |
+## Tech stack
 
-## How It Works
+**Frontend:** React 19, Vite, Tailwind CSS, Canvas API
 
-```mermaid
-flowchart LR
-    A[Canvas drawing<br/>React] -->|PNG data URL<br/>POST /ocr| B[Preprocess<br/>OpenCV]
-    B --> C[Detect text lines<br/>EasyOCR / CRAFT]
-    C --> D[Recognize each line<br/>TrOCR transformer]
-    D -->|JSON text| E[Render text<br/>on canvas]
-```
+**Backend:** Python, Flask
 
-1. **Capture** — the canvas is exported as a PNG and sent to the Flask `/ocr` endpoint ([`useOCR.js`](src/hooks/useOCR.js)).
-2. **Preprocess** — the image is normalized to dark ink on a light background (so dark mode works), binarized with Otsu's method, cropped to the ink, scaled, and strokes are thickened ([`ocr_server.py`](ocr_server.py)).
-3. **Detect** — EasyOCR's detector finds text regions; boxes are grouped into lines and widened to catch words at the edges.
-4. **Recognize** — each line is cropped and passed in a single batch to TrOCR (`microsoft/trocr-base-handwritten`), which decodes text with beam search.
-5. **Display** — lines are returned in reading order and drawn back onto the canvas. The original drawing is snapshotted so the user can revert.
+**OCR:** PyTorch, Hugging Face Transformers (TrOCR), EasyOCR, OpenCV
 
-### Why two models?
+## How the OCR works
 
-TrOCR is very accurate on handwriting but only reads **one line at a time** — it can't locate text on a page. EasyOCR's detector is good at finding text but its recognizer is trained mostly on printed text. Combining them uses each model for what it does best.
+When you click convert, the canvas is exported as a PNG and sent to `POST /ocr` on the Flask server. From there:
 
-## Project Structure
+1. **Clean up the image.** OpenCV converts it to black ink on a white background, crops to the writing, scales it, and thickens the strokes. The polarity check matters because dark mode sends white ink on a dark background, which broke recognition at first.
+2. **Find the lines of text.** EasyOCR's detector draws boxes around the writing, and I merge them into one box per line.
+3. **Read each line.** The line crops go to Microsoft's TrOCR model (`trocr-base-handwritten`) in a single batch.
+4. **Send it back.** Lines are joined in reading order and drawn onto the canvas.
+
+I started with EasyOCR for everything, but its recognizer is trained mostly on printed text and did poorly on handwriting. TrOCR is much better at handwriting but can only read one line at a time, so I ended up using EasyOCR to find the lines and TrOCR to read them.
+
+The model runs on the Apple Silicon GPU (MPS) or CUDA if available, and falls back to CPU otherwise.
+
+## Project structure
 
 ```
 notes.ai/
-├── ocr_server.py            # Flask API: preprocessing, line detection, TrOCR inference
-├── requirements.txt         # Python dependencies
+├── ocr_server.py          # Flask API and OCR pipeline
+├── requirements.txt
 └── src/
-    ├── App.jsx              # Notes state, localStorage persistence, theme
+    ├── App.jsx            # Notes state, persistence, theme
     ├── components/
-    │   ├── DrawingCanvas.jsx  # Canvas, autosave, convert/revert flow
-    │   ├── Sidebar.jsx        # Note list, rename, delete, theme toggle
-    │   └── Toolbar.jsx        # Pen/eraser, size, colour, clear, convert
+    │   ├── DrawingCanvas.jsx
+    │   ├── Sidebar.jsx
+    │   └── Toolbar.jsx
     └── hooks/
-        ├── useCanvas.js       # Drawing logic and canvas rendering
-        ├── useOCR.js          # Calls the OCR API
-        └── useTheme.js        # Light/dark theme with system preference
+        ├── useCanvas.js   # Drawing and rendering
+        ├── useOCR.js      # Calls the OCR server
+        └── useTheme.js
 ```
 
-## Running Locally
+## Running it locally
 
-**Prerequisites:** Node.js 18+ and Python 3.9+
+You'll need Node.js 18+ and Python 3.9+.
 
-**1. Start the OCR server**
+Start the OCR server:
 
 ```bash
 pip install -r requirements.txt
 python3 ocr_server.py
 ```
 
-The first run downloads the model weights (~1.3 GB). The server is ready when it prints `TrOCR ready` and listens on `http://localhost:5001`.
+The first run downloads the model (about 1.3 GB). It's ready once it prints `TrOCR ready`.
 
-To trade speed for accuracy, choose a different model size:
-
-```bash
-TROCR_MODEL=microsoft/trocr-large-handwritten python3 ocr_server.py   # more accurate
-TROCR_MODEL=microsoft/trocr-small-handwritten python3 ocr_server.py   # faster
-```
-
-**2. Start the frontend** (in a second terminal)
+In another terminal, start the frontend:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually `http://localhost:5173`).
+Then open http://localhost:5173.
 
-## Roadmap
-
-- Touch and stylus support (pointer events) for tablets
-- Keep the drawing when switching themes
-- Export notes as Markdown or PDF
-- Containerize the OCR service with Docker for one-command setup
+You can swap in a smaller or larger model with an environment variable, for example `TROCR_MODEL=microsoft/trocr-large-handwritten python3 ocr_server.py` for better accuracy.
 
 ## Author
 
-**Michael Doshim** — [GitHub](https://github.com/Michael28103)
+Michael Doshim · [GitHub](https://github.com/Michael28103)
